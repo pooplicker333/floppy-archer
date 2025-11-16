@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Floppy Weapon Madness</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <h1>🪓🏹 Floppy Weapon Madness 🪓🔫</h1>
+    <div id="hud">
+      <div id="weapon">Weapon: arrow</div>
+      <div id="score">Score: 0</div>
+      <div id="message"></div>
+    </div>
+  </header>
+
+  <main>
+    <canvas id="game"></canvas>
+  </main>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"></script>
+  <script>
+/* Floppy Weapon Madness - demo
+ Controls: W to switch weapons, A/D or ←/→ to move, move mouse to aim, click to shoot.
+*/
+const { Engine, Render, Runner, World, Bodies, Body, Events, Vector } = Matter;
+
+const engine = Engine.create();
+const world = engine.world;
+const canvas = document.getElementById('game');
+canvas.width = 900;
+canvas.height = 600;
+
+const render = Render.create({
+  canvas,
+  engine,
+  options: { width: 900, height: 600, wireframes: false, background: '#cfeaff' }
+});
+Render.run(render);
+Runner.run(Runner.create(), engine);
+
+// world platforms
+World.add(world, [
+  Bodies.rectangle(450, 590, 900, 20, { isStatic: true, render:{fillStyle:'#444'} }),
+  Bodies.rectangle(600, 450, 200, 20, { isStatic: true, render:{fillStyle:'#222'} }),
+  Bodies.rectangle(300, 350, 200, 20, { isStatic: true, render:{fillStyle:'#222'} })
+]);
+
+// archer (player)
+const archer = Bodies.rectangle(100, 500, 40, 80, {
+  label: 'archer',
+  render: { fillStyle: '#f77' },
+  inertia: Infinity
+});
+World.add(world, archer);
+
+// HUD refs
+const weaponEl = document.getElementById('weapon');
+const scoreEl = document.getElementById('score');
+const msgEl = document.getElementById('message');
+
+let score = 0;
+function setMessage(text, ms = 1000){
+  msgEl.innerText = text;
+  if(ms>0) setTimeout(()=>{ if(msgEl.innerText === text) msgEl.innerText = '' }, ms);
+}
+
+// enemies
+function createEnemy(x,y){
+  return Bodies.rectangle(x, y, 50, 80, {
+    label: 'enemy',
+    render: { fillStyle: '#0a0' },
+    health: 50,
+    friction: 0.3
+  });
+}
+let enemies = [ createEnemy(600, 400), createEnemy(300, 300) ];
+World.add(world, enemies);
+
+// draw health bars
+Events.on(render, 'afterRender', () => {
+  const ctx = render.context;
+  enemies.forEach(e => {
+    if(!e || !e.position || e.isRemoved) return;
+    const pos = e.position;
+    const w = 50, h = 6;
+    const top = e.bounds.min.y - 10;
+    ctx.fillStyle = 'red';
+    ctx.fillRect(pos.x - w/2, top, w, h);
+    ctx.fillStyle = 'lime';
+    const hp = Math.max(0, e.health || 0);
+    ctx.fillRect(pos.x - w/2, top, (hp/50)*w, h);
+    ctx.strokeStyle = 'black';
+    ctx.strokeRect(pos.x - w/2, top, w, h);
+  });
+});
+
+// weapons
+let currentWeapon = 'arrow';
+const weaponsList = ['arrow','axe','bullet'];
+function switchWeapon(){
+  const idx = weaponsList.indexOf(currentWeapon);
+  currentWeapon = weaponsList[(idx+1)%weaponsList.length];
+  weaponEl.innerText = `Weapon: ${currentWeapon}`;
+  setMessage(`Weapon: ${currentWeapon}`, 900);
+}
+window.addEventListener('keydown', e => { if(e.key === 'w') switchWeapon(); });
+
+// aim with mouse
+let mousePos = { x: 150, y: 460 };
+canvas.addEventListener('mousemove', ev => {
+  const rect = canvas.getBoundingClientRect();
+  mousePos.x = ev.clientX - rect.left;
+  mousePos.y = ev.clientY - rect.top;
+});
+
+// movement
+const keys = {};
+window.addEventListener('keydown', e => keys[e.key] = true);
+window.addEventListener('keyup', e => keys[e.key] = false);
+Events.on(engine, 'beforeUpdate', () => {
+  const speed = 4;
+  if(keys['a'] || keys['ArrowLeft']) Body.translate(archer, { x: -speed, y: 0 });
+  if(keys['d'] || keys['ArrowRight']) Body.translate(archer, { x: speed, y: 0 });
+  const angle = Math.atan2(mousePos.y - archer.position.y, mousePos.x - archer.position.x);
+  Body.setAngle(archer, angle);
+});
+
+// projectiles
+let projectiles = [];
+function addProjectile(body){
+  body.createdAt = Date.now();
+  body.lifetime = 6000;
+  projectiles.push(body);
+  World.add(world, body);
+}
+
+function shootWeapon(){
+  const angle = Math.atan2(mousePos.y - archer.position.y, mousePos.x - archer.position.x);
+  const tipOffset = { x: Math.cos(angle)*40, y: Math.sin(angle)*40 };
+  const spawn = { x: archer.position.x + tipOffset.x, y: archer.position.y + tipOffset.y };
+
+  let body;
+  if(currentWeapon === 'arrow'){
+    body = Bodies.rectangle(spawn.x, spawn.y, 60, 6, { label: 'arrow', render: { fillStyle:'#333' }, frictionAir: 0.01 });
+    Body.setAngle(body, angle);
+    Body.setVelocity(body, { x: Math.cos(angle)*20, y: Math.sin(angle)*20 });
+  } else if(currentWeapon === 'axe'){
+    body = Bodies.rectangle(spawn.x, spawn.y, 30, 30, { label: 'axe', render: { fillStyle:'#880' }, frictionAir: 0.02 });
+    Body.setVelocity(body, { x: Math.cos(angle)*15, y: Math.sin(angle)*15 });
+    Body.setAngularVelocity(body, 0.3 * (Math.random() > 0.5 ? 1 : -1));
+  } else if(currentWeapon === 'bullet'){
+    body = Bodies.rectangle(spawn.x, spawn.y, 18, 6, { label: 'bullet', render: { fillStyle:'#000' }, frictionAir: 0 });
+    Body.setVelocity(body, { x: Math.cos(angle)*35, y: Math.sin(angle)*35 });
+  }
+
+  body.isProjectile = true;
+  addProjectile(body);
+}
+canvas.addEventListener('mousedown', shootWeapon);
+
+// rotate & cleanup
+Events.on(engine, 'afterUpdate', () => {
+  const now = Date.now();
+  projectiles.forEach(p => {
+    if(!p.position) return;
+    const v = p.velocity;
+    if(Math.hypot(v.x, v.y) > 0.1) Body.setAngle(p, Math.atan2(v.y, v.x));
+  });
+
+  projectiles = projectiles.filter(p => {
+    if(!p.position) return false;
+    const offscreen = p.position.x < -100 || p.position.x > canvas.width + 100 || p.position.y < -200 || p.position.y > canvas.height + 200;
+    const expired = now - (p.createdAt || now) > (p.lifetime || 6000);
+    if(offscreen || expired){ try{ World.remove(world, p); }catch(e){}; return false; }
+    return true;
+  });
+
+  enemies = enemies.filter(e => {
+    if(!e.position || e.isRemoved) return false;
+    return true;
+  });
+});
+
+// collisions & headshots
+Events.on(engine, 'collisionStart', event => {
+  event.pairs.forEach(pair => {
+    const { bodyA, bodyB } = pair;
+    let enemy, weapon;
+    if(bodyA.label === 'enemy' && bodyB.isProjectile) { enemy = bodyA; weapon = bodyB; }
+    else if(bodyB.label === 'enemy' && bodyA.isProjectile) { enemy = bodyB; weapon = bodyA; }
+    if(!enemy || !weapon) return;
+
+    const headZone = enemy.bounds.min.y + 20;
+    const weaponY = weapon.position.y;
+    let damage = 8;
+    if(weaponY < headZone){ damage = 18; setMessage('💥 Headshot!', 900); }
+
+    enemy.health = (enemy.health || 0) - damage;
+
+    const push = Vector.mult(Vector.normalise(Vector.sub(weapon.position, enemy.position)), 0.02);
+    Body.translate(enemy, { x: push.x * 50, y: push.y * 50 });
+
+    try{ World.remove(world, weapon); }catch(e){}
+    weapon.isRemoved = true;
+    projectiles = projectiles.filter(p => p !== weapon);
+
+    if(enemy.health <= 0){
+      try{ World.remove(world, enemy); }catch(e){}
+      enemy.isRemoved = true;
+      score += 100;
+      scoreEl.innerText = `Score: ${score}`;
+      setMessage('+100', 700);
+
+      setTimeout(()=> {
+        const x = 500 + Math.random()*300 - 150;
+        const y = 200 + Math.random()*200;
+        const ne = createEnemy(x,y);
+        enemies.push(ne);
+        World.add(world, ne);
+      }, 1200);
+    }
+  });
+});
+
+engine.world.gravity.y = 1;
+setMessage('Press W to switch weapons. A/D or ←/→ to move. Click to shoot.', 3000);
+  </script>
+</body>
