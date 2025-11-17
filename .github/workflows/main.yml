@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Floppy Weapon Madness</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <h1>🪓🏹 Floppy Weapon Madness 🪓🔫</h1>
+  <canvas id="game"></canvas>
+  <div id="voice"></div>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"></script>
+  <script>
+const { Engine, Render, Runner, World, Bodies, Body, Events } = Matter;
+
+const engine = Engine.create();
+const world = engine.world;
+const canvas = document.getElementById('game');
+canvas.width = 900;
+canvas.height = 600;
+
+const render = Render.create({ canvas: canvas, engine: engine, options: { width: 900, height: 600, wireframes: false, background: '#ccf' } });
+Render.run(render);
+Runner.run(Runner.create(), engine);
+
+// --- Platforms ---
+World.add(world, [
+  Bodies.rectangle(450, 590, 900, 20, { isStatic: true, render:{fillStyle:'#444'} }),
+  Bodies.rectangle(600, 450, 200, 20, { isStatic: true, render:{fillStyle:'#222'} }),
+  Bodies.rectangle(300, 350, 200, 20, { isStatic: true, render:{fillStyle:'#222'} })
+]);
+
+// --- Player Archer ---
+const archer = Bodies.rectangle(100, 500, 40, 80, { render: { fillStyle: '#f77' }, restitution: 0.6 });
+World.add(world, archer);
+
+// --- Enemies ---
+function createEnemy(x, y){
+  return Bodies.rectangle(x, y, 50, 80, { label: 'enemy', render: { fillStyle: '#0a0' }, health: 50 });
+}
+const enemies = [ createEnemy(600, 400), createEnemy(300, 300) ];
+World.add(world, enemies);
+
+// --- Draw Health Bars ---
+Events.on(render, 'afterRender', () => {
+  const ctx = render.context;
+  enemies.forEach(e => {
+    if(!e.position) return;
+    const pos = e.position;
+    ctx.fillStyle = 'red';
+    ctx.fillRect(pos.x - 25, pos.y - 60, 50, 6);
+    ctx.fillStyle = 'lime';
+    ctx.fillRect(pos.x - 25, pos.y - 60, (e.health / 50) * 50, 6);
+  });
+});
+
+// --- Weapon System ---
+let currentWeapon = 'arrow';
+function switchWeapon(){
+  const weapons = ['arrow','axe','bullet'];
+  const idx = weapons.indexOf(currentWeapon);
+  currentWeapon = weapons[(idx+1)%weapons.length];
+  document.getElementById('voice').innerText = `Weapon: ${currentWeapon}`;
+  setTimeout(()=>document.getElementById('voice').innerText='',1000);
+}
+window.addEventListener('keydown', e => { if(e.key==='w') switchWeapon(); });
+
+function shootWeapon(){
+  let body;
+  if(currentWeapon==='arrow'){
+    body = Bodies.rectangle(150, 460, 60, 5, { label:'arrow', render:{fillStyle:'#333'} });
+    Body.setVelocity(body, {x:20, y:(Math.random()-0.2)*5});
+  } else if(currentWeapon==='axe'){
+    body = Bodies.rectangle(150, 460, 30, 30, { label:'axe', render:{fillStyle:'#880'} });
+    Body.setVelocity(body, {x:15, y:(Math.random()-0.2)*5});
+  } else if(currentWeapon==='bullet'){
+    body = Bodies.rectangle(150, 460, 15, 5, { label:'bullet', render:{fillStyle:'#000'} });
+    Body.setVelocity(body, {x:30, y:0});
+  }
+  World.add(world, body);
+}
+canvas.addEventListener('mousedown', shootWeapon);
+
+// --- Damage on Hit with Headshot ---
+Events.on(engine, 'collisionStart', event => {
+  event.pairs.forEach(pair => {
+    const { bodyA, bodyB } = pair;
+    let enemy, weapon;
+
+    if(bodyA.label==='enemy' && ['arrow','axe','bullet'].includes(bodyB.label)){ enemy=bodyA; weapon=bodyB; }
+    if(bodyB.label==='enemy' && ['arrow','axe','bullet'].includes(bodyA.label)){ enemy=bodyB; weapon=bodyA; }
+
+    if(enemy){
+      // Check for headshot (top 20 pixels of enemy)
+      const weaponY = weapon.position.y;
+      const enemyTop = enemy.position.y - 40;
+      let damage = 8;
+      if(weaponY < enemyTop + 20){ damage = 15; document.getElementById('voice').innerText='💥 Headshot!'; setTimeout(()=>document.getElementById('voice').innerText='',1000); }
+      enemy.health -= damage;
+      if(enemy.health <=0){ World.remove(world, enemy); }
+      World.remove(world, weapon);
+    }
+  });
+});
+  </script>
+</body>
+</html>
